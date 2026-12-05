@@ -15,7 +15,7 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.getRegistrations().the
 :root {
   --bg:#0c0b09; --surface:#111009; --border:#242018;
   --gold:#c8a96e; --gold-dim:#6b5a38; --gold-faint:#1e1a12;
-  --text:#e2d9c5; --text-mid:#8a7d65; --text-dim:#3d3829;
+  --text:#e2d9c5; --text-mid:#8a7d65; --text-dim:#3d3829; --bg-dim:rgba(12,11,9,.4);
   --reading-font:Baskerville,'Baskervville','Baskerville Old Face','Times New Roman',serif;
   color-scheme: dark;
 }
@@ -26,13 +26,13 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.getRegistrations().the
 :root[data-theme="light"] {
   --bg:#ffffff; --surface:#f6f4ef; --border:#e2ddd0;
   --gold:#9c7332; --gold-dim:#c9b48a; --gold-faint:#f4ecd9;
-  --text:#141310; --text-mid:#6b6255; --text-dim:#a89c88;
+  --text:#141310; --text-mid:#6b6255; --text-dim:#a89c88; --bg-dim:rgba(255,255,255,.4);
   color-scheme: light;
 }
 *,*::before,*::after{margin:0;padding:0;box-sizing:border-box}
 body{background:var(--bg);color:var(--text);font-family:'Lora',serif;height:100vh;overflow:hidden;user-select:none}
 #app{position:relative;width:100%;height:100vh;display:flex;align-items:center;justify-content:center}
-#prog{position:absolute;top:0;left:0;height:2px;width:0%;background:var(--gold);transition:width .5s ease;z-index:20}
+#prog{position:absolute;top:0;left:0;height:2px;width:100%;background:var(--gold);transform:scaleX(0);transform-origin:0 50%;will-change:transform;transition:transform .5s ease;z-index:20}   /* scaleX instead of width: animating width re-ran layout on every frame while reading */
 #scan{position:absolute;inset:0;background:repeating-linear-gradient(0deg,transparent,transparent 3px,rgba(0,0,0,.03) 3px,rgba(0,0,0,.03) 4px);pointer-events:none;z-index:1}
 
 /* ── Shared button — doubled ── */
@@ -498,12 +498,14 @@ body:not(.focus-mode) #track{
   clip-path:inset(0 -80px);
 }
 .focus-mode #track{ height:calc(100vh - 96px); }
+/* One static veil replaces the old per-sentence opacity (rewritten on 17 nodes every frame):
+   a hard fade at the very top / bottom plus a gentle dimming that grows away from the reading line. */
 #track::before,#track::after{
-  content:'';position:absolute;left:0;right:0;height:26px;
+  content:'';position:absolute;left:0;right:0;height:50%;
   pointer-events:none;z-index:300;transition:opacity .25s;
 }
-#track::before{ top:0;    background:linear-gradient(to bottom, var(--bg), rgba(12,11,9,0)); }
-#track::after { bottom:0; background:linear-gradient(to top,    var(--bg), rgba(12,11,9,0)); }
+#track::before{ top:0;    background:linear-gradient(to bottom, var(--bg) 0, transparent 26px), linear-gradient(to bottom, var(--bg-dim), transparent); }
+#track::after { bottom:0; background:linear-gradient(to top,    var(--bg) 0, transparent 26px), linear-gradient(to top,    var(--bg-dim), transparent); }
 .focus-mode #track::before,.focus-mode #track::after{ opacity:0; }
 
 /* Focus bracket ticks */
@@ -518,7 +520,7 @@ body:not(.focus-mode) #track{
   line-height:1.75;padding:0 var(--snt-pad,24px);color:var(--text);top:50%;
   transition:transform .2s cubic-bezier(.22,1,.36,1),
              opacity   .15s ease;
-  will-change:transform,opacity,filter;
+  will-change:transform;      /* a single compositor property: extra opacity / filter layers on 17 large text blocks cost a lot on phones */
   /* contain removed — it creates an overflow clipping context that clips
      tall focused sentences. We apply it per-node only on non-focused slots. */
 }
@@ -3916,6 +3918,7 @@ function getSentHTMLFrom(i, cleanText, isFocused) {
 }
 
 function buildNodes() {
+  _psNeedMeasure = true;
   nodes.forEach(n => n.remove()); nodes = [];
   for (let s = 0; s < POOL_SIZE; s++) {
     const el = document.createElement('div');
@@ -3926,6 +3929,7 @@ function buildNodes() {
     trackEl.appendChild(el);
     nodes.push(el);
   }
+  psObserveNodes();
   renderPool();
 }
 
@@ -4086,6 +4090,7 @@ function setNodeContent() {
 
 // Full re-render — called after mode changes (bionic/dict toggle), zoom, search
 function renderNodeText() {
+  _psNeedMeasure = true;
   // Invalidate per-node stamps so writeNode rewrites everything
   nodes.forEach(el => { el._sentIdx = -1; el._focused = undefined; });
   renderPool();
@@ -4108,7 +4113,7 @@ function updateHUD() {
   const pct = sentences.length > 1 ? current / (sentences.length - 1) : 0;
 
   if (pct !== _lastHUDpct) {
-    progBar.style.width = (pct * 100) + '%';
+    progBar.style.transform = 'scaleX(' + pct + ')';
     ringFill.style.strokeDashoffset = RING_CIRC - (RING_CIRC * pct);
     _lastHUDpct = pct;
   }
@@ -5417,6 +5422,7 @@ function swipeHighlight(dir, idx) {
 }
 
 function jumpTo(idx) {
+  _psNeedMeasure = true;
   if (idx < 0 || idx >= sentences.length) return;
   stopAuto();
   if (narr.tween) { narr.tween = null; narr.moving = false; }   // the reader was gliding to a narrated sentence — a manual jump wins
@@ -6013,6 +6019,7 @@ let zoomPct = 100;
 const zoomPctEl = document.getElementById('zoom-pct');
 
 function applyZoom() {
+  _psNeedMeasure = true;
   // Start from the untouched stylesheet defaults every time, so 100% is ALWAYS exactly the
   // size / width the page first loaded with (phones default to 20px, tablets 22px, desktop 26px).
   trackEl.style.removeProperty('--focus-font-size');
@@ -6805,7 +6812,7 @@ function psMeasurePxPerUnit() {
     if (idx == null || idx < 0 || idx >= sentences.length) continue;
     const raw = sentences[idx];
     if (/^\x01?IMG:\d+/.test(raw)) continue;                       // figures don't count as words
-    const h = el.offsetHeight; if (h <= 0) continue;
+    const h = el._h || el.offsetHeight; if (h <= 0) continue;
     const t = raw.replace(/^(?:HEADING|ALLCAPS|LISTNUM|LISTBULLET|PROSE):/, '').trim();
     const u = isChineseBook
       ? ((t.match(/[\u4e00-\u9fff\u3400-\u4dbf\uff00-\uffef]/g) || []).length || t.length)
@@ -6828,10 +6835,32 @@ function psAutoSpeed() {
 window.addEventListener('resize', () => { _psPxPerUnit = 0; });
 
 // Live height of sentence idx (its pool node must currently hold it), else a sane estimate.
+/* Heights are CACHED (el._h) and kept fresh by a ResizeObserver. Reading offsetHeight inside the scroll loop forced the
+   browser to re-run style + layout on every frame (and again right after each sentence swap) — the main source of jank. */
+let _psPendingDy = 0, _psNeedMeasure = false, _psViewH = 0, _psRO = null;
+function psObserveNodes() {
+  if (_psRO) { _psRO.disconnect(); _psRO = null; }
+  if (!window.ResizeObserver) { _psNeedMeasure = true; return; }
+  _psRO = new ResizeObserver(entries => {
+    let near = false;
+    for (const e of entries) {
+      const el = e.target;
+      if (el === trackEl) { _psViewH = trackEl.clientHeight; near = true; continue; }
+      const h = (e.borderBoxSize && e.borderBoxSize[0]) ? e.borderBoxSize[0].blockSize : e.contentRect.height;
+      if (h > 0 && Math.abs((el._h || 0) - h) > 0.5) { el._h = h; if (Math.abs((el._sentIdx | 0) - current) <= 5) near = true; }
+    }
+    if (near && !scrollRAF && !focusMode) requestAnimationFrame(() => { if (!scrollRAF && !focusMode) physScrollApplyLayout(); });
+  });
+  nodes.forEach(n => _psRO.observe(n)); _psRO.observe(trackEl);
+}
+function psMeasureAll() {                      // one synchronous measurement, only after bulk changes (jump, zoom, mode switch…)
+  for (const el of nodes) { if (el._sentIdx >= 0 && el._sentIdx < sentences.length) { const h = el.offsetHeight; if (h > 0) el._h = h; } }
+  _psViewH = trackEl.clientHeight;
+}
 function psH(idx) {
   if (idx < 0 || idx >= sentences.length) return 0;
   const el = nodes[sentToSlot(idx)];
-  if (el && el._sentIdx === idx) { const h = el.offsetHeight; if (h > 0) return h; }
+  if (el && el._sentIdx === idx && el._h > 0) return el._h;
   return 80;
 }
 
@@ -6887,6 +6916,7 @@ function physScrollAdvance(dPx) {
 function physScrollApplyLayout() {
   const n = sentences.length;
   if (focusMode || !n || !nodes.length) return;
+  if (_psNeedMeasure) { _psNeedMeasure = false; psMeasureAll(); }
   const HALF = POOL_HALF, hs = new Array(POOL_SIZE), y = new Array(POOL_SIZE);
   for (let k = -HALF; k <= HALF; k++) hs[k + HALF] = psH(current + k);
   y[HALF] = -scrollOff;
@@ -6895,19 +6925,24 @@ function physScrollApplyLayout() {
   for (let k = -1; k >= -HALF; k--)
     y[HALF + k] = y[HALF + k + 1] - hs[HALF + k] / 2 - PS_GAP - hs[HALF + k + 1] / 2;
 
+  const dpr = window.devicePixelRatio || 1, lim = (_psViewH || 700) / 2 + 160;
   for (let k = -HALF; k <= HALF; k++) {
     const idx = current + k;
     if (idx < 0 || idx >= n) continue;
     const el = nodes[sentToSlot(idx)];
     if (!el) continue;
-    const yy   = y[HALF + k];
-    const dist = Math.max(0, Math.abs(yy) - hs[HALF + k] / 2);          // px from centre line to the sentence
-    const op   = 1 - (1 - PS_MIN_OPACITY) * Math.min(1, dist / PS_FADE_PX);
-    el.style.transform = `translateY(calc(-50% + ${yy.toFixed(1)}px))`;
-    el.style.opacity   = op.toFixed(3);
-    el.style.zIndex    = k === 0 ? '5' : '1';
-    if (el.style.filter) el.style.filter = '';
-    if (el.classList.contains('neighbour')) el.classList.remove('neighbour');
+    const yy = y[HALF + k], h = hs[HALF + k];
+    if (Math.abs(yy) - h / 2 > lim) {                                   // far off-screen: park it, touch nothing else
+      if (!el._off) { el._off = true; el.style.visibility = 'hidden'; }
+      continue;
+    }
+    if (el._off) { el._off = false; el.style.visibility = ''; }
+    const ty = Math.round((yy - h / 2) * dpr) / dpr;                    // snapped to whole device pixels → crisp text while it moves
+    if (el._ty !== ty) { el._ty = ty; el.style.transform = 'translate3d(0,' + ty + 'px,0)'; }
+    const z = k === 0 ? '5' : '1';
+    if (el._z !== z) { el._z = z; el.style.zIndex = z; }
+    if (el.style.opacity) el.style.opacity = '';                        // fading is done by the static veil over the track
+    if (el._cls) { el._cls = false; el.classList.remove('nb1', 'neighbour'); el.style.filter = ''; }
   }
 }
 
@@ -6916,6 +6951,7 @@ function physScrollLoop(ts) {
   if (!_psLastT) _psLastT = ts;
   const dt = Math.min(PS_MAX_DT_MS, ts - _psLastT);
   _psLastT = ts;
+  if (_psPendingDy) { const d = _psPendingDy; _psPendingDy = 0; physScrollAdvance(d); }
 
   // Read-aloud: glide so the sentence being spoken reaches the centre line (a finger on the screen cancels it)
   if (narr.tween) {
@@ -6969,6 +7005,8 @@ function physScrollStop() {
 
 // Entering / leaving Focus Mode: stop any glide, re-map the pool for that mode, re-lay-out instantly.
 function psModeChanged() {
+  _psPendingDy = 0; _psNeedMeasure = true;
+  nodes.forEach(n => { n._ty = undefined; n._z = undefined; n._off = false; n._cls = true; n.style.visibility = ''; });
   closeApPop();
   scrollDragging = false; scrollVel = 0; scrollOff = 0;
   clearAutoHold();
@@ -7084,6 +7122,7 @@ window.addEventListener('touchstart',e=>{
   if (_psBlocked) return;
   if (isReaderChromeTarget(touchTarget)) return; // let buttons/menus/inputs behave exactly as before
   scrollDragging = true;
+  _psPendingDy = 0;
   scrollVel = 0;                       // a touch stops any glide in progress
   _psSamples = [{ t: performance.now(), y: touchY0 }];
   // iOS Safari requires audio to be created/resumed from a user gesture.
@@ -7109,7 +7148,7 @@ window.addEventListener('touchmove', e=>{
   suspendAuto(); _psDragMoved = true; // only once real dragging is confirmed — a bare tap never touches auto-play
   const y    = t.clientY;
   const last = _psSamples[_psSamples.length - 1];
-  physScrollAdvance(last.y - y);       // finger up (+) = read forward, 1:1 with the finger
+  _psPendingDy += last.y - y;          // finger up (+) = read forward, 1:1 with the finger — applied once per frame in the loop
   _psSamples.push({ t: performance.now(), y });
   if (_psSamples.length > 6) _psSamples.shift();
 },{passive:true});
@@ -7134,6 +7173,7 @@ window.addEventListener('touchend',e=>{
   // handling, scoped to #track (see the trackEl touch listeners above).
   if (focusMode) return;
   if (!scrollDragging) return; // drag never engaged (e.g. it started on UI chrome)
+  if (_psPendingDy) { const d = _psPendingDy; _psPendingDy = 0; physScrollAdvance(d); }   // flush the last bit of the drag
   scrollDragging = false;
 
   // Release velocity from the last ~100ms of samples only, so a slow
@@ -8139,7 +8179,8 @@ function sysSpeak(from) {
 }
 
 /* ══ FOLLOWING THE NARRATION IN THE READER ════════════════════════════════ */
-function jumpQuiet(i) {                  // like jumpTo(), but never stops auto-play logic / animates
+function jumpQuiet(i) {
+  _psNeedMeasure = true;                  // like jumpTo(), but never stops auto-play logic / animates
   N.moving = true; N.tween = null;
   current = i; scrollOff = 0; scrollVel = 0;
   nodes.forEach(el => { el._sentIdx = -1; el._focused = undefined; });
