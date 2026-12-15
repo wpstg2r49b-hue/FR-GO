@@ -8029,8 +8029,11 @@ function ensureCtx() {
     ctx = new AC({ latencyHint: 'playback' });
     outGain = ctx.createGain(); outGain.gain.value = 1; outGain.connect(ctx.destination);
     ctx.onstatechange = () => {
-      // iOS can put the context in "interrupted" (call, Siri, lock) — show it as paused instead of silently stalling
-      if (N.active && N.mode === 'neural' && N.state === 'playing' && ctx.state !== 'running' && !document.hidden) setState('paused');
+      // iOS can put the context in "interrupted" (call, Siri, lock) — show it as paused instead of silently stalling,
+      // and carry on by itself as soon as the audio session is running again
+      if (!N.active || N.mode !== 'neural') return;
+      if (ctx.state !== 'running' && N.state === 'playing' && !document.hidden) { N.autoPausedNeural = true; setState('paused'); N.pauseNote = 'Audio was interrupted'; render(); }
+      else if (ctx.state === 'running' && N.autoPausedNeural && N.state === 'paused') { N.autoPausedNeural = false; setState('playing'); tick(); }
     };
   }
   return ctx;
@@ -8158,33 +8161,66 @@ function pickDeviceVoice(lang) {
   list.sort((a, b) => rank(a) - rank(b));
   return list[0] || null;
 }
-function sysSpeak(from) {
+function sysSpeak(from, k0) {
   if (!('speechSynthesis' in window)) { stop(); toast('This browser has no speech voices'); return; }
   const tok = N.token, i = nextReadable(from);
   if (i >= n()) { finish(); return; }
-  const u = unit(i), ut = new SpeechSynthesisUtterance(u.text);
+  // Long sentences are spoken in short pieces: several engines (notably Chrome with online voices) silently drop an
+  // utterance that runs longer than ~15 s, which used to look like narration "switching itself off".
+  const u = unit(i), parts = pieces(u.text), k = Math.min(k0 || 0, parts.length - 1);
+  const ut = new SpeechSynthesisUtterance(parts[k]);
   const lang = isChineseBook ? 'zh-CN' : 'en-US', v = pickDeviceVoice(lang);
   if (v) { ut.voice = v; ut.lang = v.lang; } else ut.lang = lang;
   ut.rate = N.speed;
+  N.sysI = i; N.sysK = k; N.sysLen = parts[k].length; N.lastProg = Date.now();
   let moved = false;
   const advance = () => {
     if (moved || tok !== N.token || N.state === 'paused') return;
-    moved = true;
+    moved = true; N.lastProg = Date.now();
     setTimeout(() => {
       if (tok !== N.token || N.state === 'paused') return;
-      if (N.handoff && aiReady()) switchToNeural(i + 1);        // Auto: the AI voice passed its speed test → take over here
+      if (k + 1 < parts.length) sysSpeak(i, k + 1);
+      else if (N.handoff && aiReady()) switchToNeural(i + 1);   // Auto: the AI voice passed its speed test → take over here
       else sysSpeak(i + 1);
     }, 60);
   };
-  ut.onstart = () => { if (tok !== N.token) return; N.fail = 0; if (N.state === 'buffering') setState('playing'); show(i); };
+  ut.onstart = () => { if (tok !== N.token) return; N.fail = 0; N.lastProg = Date.now(); if (N.state === 'buffering') setState('playing'); if (k === 0) show(i); };
+  ut.onboundary = () => { if (tok === N.token) N.lastProg = Date.now(); };
   ut.onend = advance;
   ut.onerror = (e) => {
-    if (tok !== N.token) return;
-    if (e && (e.error === 'interrupted' || e.error === 'canceled')) return;
-    if (++N.fail >= 3) { stop(); toast('Device voice failed'); return; }
+    if (tok !== N.token) return;                                    // we cancelled it ourselves (pause, seek, restart)
+    const err = e && e.error;
+    if (err === 'interrupted' || err === 'canceled') { autoPause('Interrupted by the system \u2014 tap \u25B6 to continue'); return; }   // a call, Siri, another app took the audio
+    if (err === 'not-allowed') { autoPause('The browser blocked speech \u2014 tap \u25B6 to continue'); return; }
+    if (++N.fail >= 3) { autoPause('The device voice stopped responding \u2014 tap \u25B6 to continue'); return; }   // pause (resumable), never switch off
     advance();
   };
-  speechSynthesis.speak(ut);
+  const go = () => { if (tok !== N.token) return; try { speechSynthesis.speak(ut); } catch (e) { autoPause('Speech is unavailable \u2014 tap \u25B6 to try again'); } };
+  // speak() straight after cancel() is dropped by some engines → give them a moment
+  if (speechSynthesis.speaking || speechSynthesis.pending) { try { speechSynthesis.cancel(); } catch (e) {} setTimeout(go, 90); } else go();
+}
+// Narration stopped by something outside the app: keep the bar and the position, show why, let ▶ continue
+function autoPause(msg) {
+  if (!N.active || N.state === 'paused') return;
+  if (N.mode === 'neural') { try { ctx.suspend(); } catch (e) {} }
+  else { N.token++; try { speechSynthesis.cancel(); } catch (e) {} }
+  N.pauseNote = msg || ''; setState('paused'); if (msg) toast(msg);
+}
+// Watchdog (device voice): an utterance that never starts, never ends, or silently died is re-spoken
+function recoverSystem() {
+  const now = Date.now(); N.recoverTimes = (N.recoverTimes || []).filter(t => now - t < 40000); N.recoverTimes.push(now);
+  if (N.recoverTimes.length > 4) { autoPause('The speech engine is not responding \u2014 tap \u25B6 to try again'); return; }
+  const i = N.sysI != null ? N.sysI : (N.idx >= 0 ? N.idx : N.anchor), k = N.sysK || 0;
+  N.token++; try { speechSynthesis.cancel(); } catch (e) {}
+  N.lastProg = now; setState('buffering');
+  const tok = N.token;
+  setTimeout(() => { if (tok === N.token && N.active && N.mode === 'system' && N.state !== 'paused') sysSpeak(i, k); }, 120);
+}
+function sysWatch(forceNow) {
+  if (!N.active || N.mode !== 'system' || N.state === 'paused' || N.state === 'loading' || !('speechSynthesis' in window)) return;
+  const idle = !speechSynthesis.speaking && !speechSynthesis.pending, quiet = Date.now() - (N.lastProg || 0);
+  const limit = 9000 + (N.sysLen || 0) * 140 / Math.max(.5, N.speed);          // generous time for the longest piece
+  if ((idle && (forceNow || quiet > 2500)) || quiet > limit) recoverSystem();
 }
 
 /* ══ FOLLOWING THE NARRATION IN THE READER ════════════════════════════════ */
@@ -8248,7 +8284,7 @@ function statusText() {
       return 'Preparing speech… ' + (secs ? secs + 's' : '') + (secs >= 20 && N.mode === 'neural' ? ' — slow? choose Auto or Device voice' : ' · ' + eng) + bg;
     }
     case 'playing':   return 'Reading · ' + pct() + '% · ' + eng + bg;
-    case 'paused':    return 'Paused · ' + pct() + '%' + bg;
+    case 'paused':    return 'Paused · ' + pct() + '%' + (N.pauseNote ? ' · ' + N.pauseNote : '') + bg;
     default:          return N.msg || '';
   }
 }
@@ -8264,7 +8300,8 @@ function render() {
   progEl.style.width = (N.state === 'loading' ? (N.loadFrac || 0) * 100 : pct()) + '%';
   document.body.classList.toggle('narr-on', act);
 }
-function setState(s) { if (s === 'buffering' && N.state !== 'buffering') N.bufSince = Date.now(); N.state = s; N.active = s !== 'idle'; render(); }
+function setState(s) {
+  if (s !== 'paused') N.pauseNote = ''; if (s === 'buffering' && N.state !== 'buffering') N.bufSince = Date.now(); N.state = s; N.active = s !== 'idle'; render(); }
 function toast(msg) { try { showToast(msg); } catch (e) {} }
 
 /* ══ CONTROL ══════════════════════════════════════════════════════════════ */
@@ -8282,7 +8319,7 @@ function stop(msg) {
   const wasLoading = N.state === 'loading' && N.mode === 'neural';
   halt();
   if (wasLoading) disposeNeural();          // aborts an unfinished (explicit) voice download
-  clearInterval(N.uiT); N.uiT = null;
+  clearInterval(N.uiT); N.uiT = null; clearInterval(N.wd); N.wd = null;
   N.idx = -1; N.anchor = -1; N.tween = null; N.moving = false;
   N.msg = msg || '';
   setState('idle');
@@ -8471,8 +8508,9 @@ function start() {
   for (let k = 0; k < n(); k++) { if (/^\x01?IMG:\d+/.test(sentences[k])) imgs++; else if (unit(k)) readable++; }
   if (!readable) { toast('No readable text in this book (scanned pages need OCR first)'); return; }
   if (imgs) toast('Image-only pages are skipped (' + imgs + ')');
-  N.stalls = []; N.fail = 0; N.msg = '';
+  N.stalls = []; N.fail = 0; N.msg = ''; N.recoverTimes = []; N.pauseNote = '';
   wakeLockOn();
+  clearInterval(N.wd); N.wd = setInterval(sysWatch, 1500);
   clearInterval(N.uiT);
   N.uiT = setInterval(() => {                   // keeps the "Preparing… 12s" counters moving
     if (!N.active) { clearInterval(N.uiT); N.uiT = null; return; }
@@ -8483,6 +8521,7 @@ function start() {
 function togglePause() {
   if (!N.active || N.state === 'loading') return;
   if (N.state === 'paused') {
+    N.fail = 0; N.recoverTimes = []; N.autoPausedNeural = false;
     if (N.mode === 'neural') { try { ctx.resume(); } catch (e) {} setState('playing'); tick(); }
     else { setState('buffering'); sysSpeak(N.idx >= 0 ? N.idx : N.anchor); }
   } else {
@@ -8508,9 +8547,12 @@ selVoice.addEventListener('change', () => {
 ['click', 'touchstart', 'pointerdown'].forEach(ev => bar.addEventListener(ev, e => e.stopPropagation(), { passive: true }));
 document.addEventListener('visibilitychange', () => {
   if (!N.active) return;
-  if (!document.hidden) { if (N.mode === 'neural' && N.state === 'playing' && ctx && ctx.state === 'suspended') { try { ctx.resume(); } catch (e) {} } wakeLockOn(); }
-  else tick();
+  if (!document.hidden) {
+    if (N.mode === 'neural' && ctx && ctx.state !== 'running' && (N.state === 'playing' || N.autoPausedNeural)) { try { ctx.resume(); } catch (e) {} }
+    wakeLockOn(); setTimeout(() => sysWatch(true), 400);          // device voice: the phone may have silenced it while we were away → pick up where it stopped
+  } else tick();
 });
+window.addEventListener('pageshow', () => { if (N.active) { wakeLockOn(); setTimeout(() => sysWatch(true), 400); } });
 window.addEventListener('pagehide', () => { try { if ('speechSynthesis' in window) speechSynthesis.cancel(); } catch (e) {} });
 if ('speechSynthesis' in window) { try { speechSynthesis.getVoices(); } catch (e) {} }
 
