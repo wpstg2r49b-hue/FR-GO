@@ -271,7 +271,7 @@ body{background:var(--bg);color:var(--text);font-family:'Lora',serif;height:100v
 .roh-glove{position:absolute;left:63px;top:46px;width:46px;height:56px;opacity:0;transform-origin:63% 5%;filter:drop-shadow(0 3px 4px rgba(0,0,0,.45))}
 .roh-right .roh-glove{left:9px}
 .roh-left .roh-glove{left:105px}
-.roh-cap{font-family:'DM Mono',monospace;font-size:12px;font-weight:700;letter-spacing:.12em;line-height:1.7;text-transform:uppercase;text-align:center;color:var(--text)}
+.roh-cap{font-family:'DM Mono',monospace;font-size:13px;font-weight:700;letter-spacing:.16em;line-height:1.7;text-transform:uppercase;text-align:center;color:var(--text)}
 .roh-check{position:relative;display:flex;align-items:center;gap:10px;min-height:48px;margin-top:8px;padding:0 8px;cursor:pointer;user-select:none;-webkit-user-select:none;
   font-family:'DM Mono',monospace;font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--text-mid);-webkit-tap-highlight-color:transparent}
 .roh-check input{position:absolute;opacity:0;width:1px;height:1px}
@@ -1167,7 +1167,7 @@ body:not(.focus-mode) #track{
     opacity:0; transform:scale(.01); transform-origin:22px -30px; pointer-events:none;
     /* closing = the opening curve played backwards (anticipation, then it accelerates into the button); it reaches 0 size and 0 opacity together, so it never rests as a box */
     transition:transform .5s cubic-bezier(.55,0,.7,-.32), opacity .22s ease-in .28s;
-    max-height:calc(100vh - 80px); overflow-y:auto; overscroll-behavior:contain;
+    max-height:min(46vh, 400px); overflow-y:auto; -webkit-overflow-scrolling:touch; touch-action:pan-y; overscroll-behavior:contain;
   }
   @supports ((-webkit-backdrop-filter:blur(1px)) or (backdrop-filter:blur(1px))){
     #more-menu{ background:color-mix(in srgb, var(--surface) 84%, transparent);
@@ -1181,6 +1181,10 @@ body:not(.focus-mode) #track{
   /* closing: the very same rows animation played backwards (last row first), while the menu springs back into the button */
   #more-menu.closing > *{ animation:mmItem .34s cubic-bezier(.2,.9,.3,1) reverse both; animation-delay:calc((var(--n,0) - var(--i,0)) * 16ms); }
   #more-menu .mm-gap{ margin-top:8px; }
+  /* hint that the list continues: a soft fade pinned to the bottom edge while there is more below */
+  #more-menu::after{ content:''; display:none; position:sticky; bottom:-8px; flex:none; height:34px; margin:-34px -8px -8px; pointer-events:none;
+    background:linear-gradient(to bottom, transparent, var(--surface) 90%); border-radius:0 0 16px 16px; }
+  #more-menu.more-below::after{ display:block; }
   #more-menu .icon-btn{ border-radius:10px; }
   #more-menu .icon-btn:active{ background:var(--gold-faint); }
   /* ☰ turns into ✕ while the menu is open — the button and the menu read as one object */
@@ -1851,9 +1855,9 @@ body.toc-open #toc-scrim{opacity:1;pointer-events:auto}
     <div id="reader-open-hint" role="dialog" aria-label="Reading gestures">
       <button type="button" class="roh-x" id="roh-close" aria-label="Close tutorial"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M2.5 2.5l9 9M11.5 2.5l-9 9"/></svg></button>
       <div class="roh-body">
-        <div class="roh-item roh-tap"><div class="roh-stage"><i class="roh-line"></i><i class="roh-line"></i><i class="roh-line"></i><i class="roh-ring"></i><svg class="roh-glove" viewBox="0 0 64 78" aria-hidden="true"><g fill="#fff" stroke="#3b3631" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><ellipse cx="10" cy="56" rx="7.5" ry="10.5" transform="rotate(-18 10 56)"/><rect x="22" y="3" width="14" height="44" rx="7"/><path d="M12 48c0-6 4-10 10-10h28c7 0 11 5 11 11v9c0 9-7 16-16 16H28c-9 0-16-7-16-16z"/><rect x="23.4" y="32" width="11.2" height="14" fill="#fff" stroke="none"/><path d="M40 41v9M47 42v9" stroke-width="1.3" fill="none"/><path d="M27 67h26v8a3 3 0 0 1-3 3H30a3 3 0 0 1-3-3z" fill="#eee"/></g></svg></div><div class="roh-cap">Double-tap a sentence<br>to enter Focus Mode</div></div>
-        <div class="roh-item roh-right"><div class="roh-stage"><i class="roh-line"></i><i class="roh-line"></i><i class="roh-line"></i><i class="roh-hl"></i><svg class="roh-glove" viewBox="0 0 64 78" aria-hidden="true"><g fill="#fff" stroke="#3b3631" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><ellipse cx="10" cy="56" rx="7.5" ry="10.5" transform="rotate(-18 10 56)"/><rect x="22" y="3" width="14" height="44" rx="7"/><path d="M12 48c0-6 4-10 10-10h28c7 0 11 5 11 11v9c0 9-7 16-16 16H28c-9 0-16-7-16-16z"/><rect x="23.4" y="32" width="11.2" height="14" fill="#fff" stroke="none"/><path d="M40 41v9M47 42v9" stroke-width="1.3" fill="none"/><path d="M27 67h26v8a3 3 0 0 1-3 3H30a3 3 0 0 1-3-3z" fill="#eee"/></g></svg></div><div class="roh-cap">Swipe right<br>to highlight a sentence</div></div>
-        <div class="roh-item roh-left"><div class="roh-stage"><i class="roh-line"></i><i class="roh-line"></i><i class="roh-line"></i><i class="roh-hl"></i><svg class="roh-glove" viewBox="0 0 64 78" aria-hidden="true"><g fill="#fff" stroke="#3b3631" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><ellipse cx="10" cy="56" rx="7.5" ry="10.5" transform="rotate(-18 10 56)"/><rect x="22" y="3" width="14" height="44" rx="7"/><path d="M12 48c0-6 4-10 10-10h28c7 0 11 5 11 11v9c0 9-7 16-16 16H28c-9 0-16-7-16-16z"/><rect x="23.4" y="32" width="11.2" height="14" fill="#fff" stroke="none"/><path d="M40 41v9M47 42v9" stroke-width="1.3" fill="none"/><path d="M27 67h26v8a3 3 0 0 1-3 3H30a3 3 0 0 1-3-3z" fill="#eee"/></g></svg></div><div class="roh-cap">Swipe left<br>to remove a highlight</div></div>
+        <div class="roh-item roh-tap"><div class="roh-stage"><i class="roh-line"></i><i class="roh-line"></i><i class="roh-line"></i><i class="roh-ring"></i><svg class="roh-glove" viewBox="0 0 64 78" aria-hidden="true"><g fill="#fff" stroke="#3b3631" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><ellipse cx="10" cy="56" rx="7.5" ry="10.5" transform="rotate(-18 10 56)"/><rect x="22" y="3" width="14" height="44" rx="7"/><path d="M12 48c0-6 4-10 10-10h28c7 0 11 5 11 11v9c0 9-7 16-16 16H28c-9 0-16-7-16-16z"/><rect x="23.4" y="32" width="11.2" height="14" fill="#fff" stroke="none"/><path d="M40 41v9M47 42v9" stroke-width="1.3" fill="none"/><path d="M27 67h26v8a3 3 0 0 1-3 3H30a3 3 0 0 1-3-3z" fill="#eee"/></g></svg></div><div class="roh-cap">Focus</div></div>
+        <div class="roh-item roh-right"><div class="roh-stage"><i class="roh-line"></i><i class="roh-line"></i><i class="roh-line"></i><i class="roh-hl"></i><svg class="roh-glove" viewBox="0 0 64 78" aria-hidden="true"><g fill="#fff" stroke="#3b3631" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><ellipse cx="10" cy="56" rx="7.5" ry="10.5" transform="rotate(-18 10 56)"/><rect x="22" y="3" width="14" height="44" rx="7"/><path d="M12 48c0-6 4-10 10-10h28c7 0 11 5 11 11v9c0 9-7 16-16 16H28c-9 0-16-7-16-16z"/><rect x="23.4" y="32" width="11.2" height="14" fill="#fff" stroke="none"/><path d="M40 41v9M47 42v9" stroke-width="1.3" fill="none"/><path d="M27 67h26v8a3 3 0 0 1-3 3H30a3 3 0 0 1-3-3z" fill="#eee"/></g></svg></div><div class="roh-cap">Highlight</div></div>
+        <div class="roh-item roh-left"><div class="roh-stage"><i class="roh-line"></i><i class="roh-line"></i><i class="roh-line"></i><i class="roh-hl"></i><svg class="roh-glove" viewBox="0 0 64 78" aria-hidden="true"><g fill="#fff" stroke="#3b3631" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><ellipse cx="10" cy="56" rx="7.5" ry="10.5" transform="rotate(-18 10 56)"/><rect x="22" y="3" width="14" height="44" rx="7"/><path d="M12 48c0-6 4-10 10-10h28c7 0 11 5 11 11v9c0 9-7 16-16 16H28c-9 0-16-7-16-16z"/><rect x="23.4" y="32" width="11.2" height="14" fill="#fff" stroke="none"/><path d="M40 41v9M47 42v9" stroke-width="1.3" fill="none"/><path d="M27 67h26v8a3 3 0 0 1-3 3H30a3 3 0 0 1-3-3z" fill="#eee"/></g></svg></div><div class="roh-cap">Remove highlight</div></div>
       </div>
       <label class="roh-check"><input type="checkbox" id="roh-hide"><i class="roh-box"></i><span>Don&rsquo;t show again</span></label>
     </div>
@@ -3543,14 +3547,30 @@ let _tickBuf = null;   // main click buffer
 let _tickBuf2 = null;  // secondary transient buffer
 
 function getAudio() {
+  if (audioCtx && audioCtx.state === 'closed') {                 // the phone tore it down → build a fresh one (and its cached nodes)
+    audioCtx = null; _sBus = null; _sNoise = null; _hp = null; _tickBuf = null; _tickBuf2 = null;
+  }
   if (!audioCtx) {
     audioCtx = new (window.AudioContext || window.webkitAudioContext)();
     // Bake buffers immediately after context creation
     _bakeTick();
   }
-  if (audioCtx.state === 'suspended') audioCtx.resume();
+  // iOS puts the context in "interrupted" (not only "suspended") when you leave the app — resume it in every non-running state
+  if (audioCtx.state !== 'running') { try { const p = audioCtx.resume(); if (p && p.catch) p.catch(() => {}); } catch (e) {} }
   return audioCtx;
 }
+/* A resume only works inside a real tap on iOS, so every tap / key press gets a chance to wake the audio again. */
+function unlockAudioNow() {
+  if (!audioCtx || audioCtx.state === 'running') return;
+  try {
+    const p = audioCtx.resume(); if (p && p.catch) p.catch(() => {});
+    const b = audioCtx.createBuffer(1, 1, 22050), src = audioCtx.createBufferSource(); src.buffer = b; src.connect(audioCtx.destination); src.start(0);
+  } catch (e) {}
+}
+['touchend', 'pointerup', 'click', 'keydown'].forEach(ev => document.addEventListener(ev, unlockAudioNow, { capture: true, passive: true }));
+document.addEventListener('visibilitychange', () => { if (!document.hidden) unlockAudioNow(); });
+window.addEventListener('pageshow', unlockAudioNow);
+window.addEventListener('focus', unlockAudioNow);
 
 function _bakeTick() {
   const ctx = audioCtx, sr = ctx.sampleRate;
@@ -3585,6 +3605,7 @@ function getHP() {
 
 function playTick(type) {
   if (tickMuted || tickVolume === 0 || tickStyle === 'off') return;
+  try { const ac = getAudio(); if (ac.state !== 'running') return; } catch (e) { return; }   // not running yet → skip (queued ticks would all fire in one burst on resume)
   if (tickStyle !== 'classic') {
     const nowMs = performance.now(), gap = nowMs - _lastSynth;
     if (gap < (SOUND_MIN_MS[tickStyle] || 60)) return;
@@ -5855,11 +5876,14 @@ const moreMenu = document.getElementById('more-menu');
 [...moreMenu.children].forEach((c, i) => c.style.setProperty('--i', i));       // stagger order for the open / close animation
 moreMenu.style.setProperty('--n', moreMenu.children.length - 1);
 let _mmWasOpen = false, _mmCloseT = null;
+function mmScrollHint() { moreMenu.classList.toggle('more-below', moreMenu.scrollTop + moreMenu.clientHeight < moreMenu.scrollHeight - 6); }
+moreMenu.addEventListener('scroll', mmScrollHint, { passive: true });
+window.addEventListener('resize', mmScrollHint);
 new MutationObserver(() => {                                                    // one source of truth: the menu's .open class
   const o = moreMenu.classList.contains('open');
   if (o !== _mmWasOpen) {
     _mmWasOpen = o; clearTimeout(_mmCloseT);
-    if (o) moreMenu.classList.remove('closing');
+    if (o) { moreMenu.classList.remove('closing'); moreMenu.scrollTop = 0; requestAnimationFrame(mmScrollHint); setTimeout(mmScrollHint, 560); }
     else { moreMenu.classList.add('closing'); _mmCloseT = setTimeout(() => moreMenu.classList.remove('closing'), 620); }
   }
   btnMore.classList.toggle('open', o); btnMore.setAttribute('aria-expanded', o ? 'true' : 'false');
